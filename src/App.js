@@ -5,13 +5,16 @@ import Dashboard from './components/Dashboard';
 import CartPage from './components/CartPage';
 import ProductDetail from './components/ProductDetail';
 import AdminPanel from './components/AdminPanel';
-import { products as initialSeedProducts } from './data/products';
+import {
+  products as initialSeedProducts,
+  getPhotoForSubCategory,
+} from './data/products';
 import './App.css';
 
 const STORAGE_KEYS = {
   USER: 'globeMartCurrentUser',
   PRODUCTS: 'globeMartProducts',
-  PRODUCTS_SEED_VERSION: 'globeMartProductsSeedV2',
+  PRODUCTS_SEED_VERSION: 'globeMartProductsSeedV400RealPhotos',
   CART: 'globeMartCart',
   WISHLIST: 'globeMartWishlist',
   ORDERS: 'globeMartOrders',
@@ -26,6 +29,22 @@ function readStorage(key, fallback) {
   }
 }
 
+function ensureRealProductPhotos(list) {
+  if (!Array.isArray(list)) return initialSeedProducts;
+  return list.map((item, idx) => {
+    if (
+      !item.image ||
+      (typeof item.image === 'string' && item.image.startsWith('data:image/svg+xml'))
+    ) {
+      return {
+        ...item,
+        image: getPhotoForSubCategory(item.subCategory, idx),
+      };
+    }
+    return item;
+  });
+}
+
 export default function App() {
   const [user, setUser] = useState(() => readStorage(STORAGE_KEYS.USER, null));
   const [authMode, setAuthMode] = useState('login');
@@ -37,16 +56,20 @@ export default function App() {
   const [products, setProducts] = useState(() => {
     const seedApplied = localStorage.getItem(STORAGE_KEYS.PRODUCTS_SEED_VERSION);
     if (!seedApplied) {
-      localStorage.setItem(STORAGE_KEYS.PRODUCTS_SEED_VERSION, 'true');
-      localStorage.setItem(
-        STORAGE_KEYS.PRODUCTS,
-        JSON.stringify(initialSeedProducts)
-      );
+      try {
+        localStorage.setItem(STORAGE_KEYS.PRODUCTS_SEED_VERSION, 'true');
+        localStorage.setItem(
+          STORAGE_KEYS.PRODUCTS,
+          JSON.stringify(initialSeedProducts)
+        );
+      } catch {
+        // ignore storage quota errors
+      }
       return initialSeedProducts;
     }
     const saved = readStorage(STORAGE_KEYS.PRODUCTS, null);
     return Array.isArray(saved) && saved.length > 0
-      ? saved
+      ? ensureRealProductPhotos(saved)
       : initialSeedProducts;
   });
 
