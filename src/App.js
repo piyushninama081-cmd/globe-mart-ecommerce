@@ -9,12 +9,18 @@ import {
   products as initialSeedProducts,
   getPhotoForSubCategory,
 } from './data/products';
+import {
+  fetchProductsFromDb,
+  addProductToDb,
+  updateProductInDb,
+  updateProductStockInDb,
+  deleteProductFromDb,
+  createOrderInDb,
+} from './api';
 import './App.css';
 
 const STORAGE_KEYS = {
   USER: 'globeMartCurrentUser',
-  PRODUCTS: 'globeMartProducts',
-  PRODUCTS_SEED_VERSION: 'globeMartProductsSeedV400RealPhotos',
   CART: 'globeMartCart',
   WISHLIST: 'globeMartWishlist',
   ORDERS: 'globeMartOrders',
@@ -29,20 +35,28 @@ function readStorage(key, fallback) {
   }
 }
 
-function ensureRealProductPhotos(list) {
-  if (!Array.isArray(list)) return initialSeedProducts;
-  return list.map((item, idx) => {
-    if (
-      !item.image ||
-      (typeof item.image === 'string' && item.image.startsWith('data:image/svg+xml'))
-    ) {
-      return {
-        ...item,
-        image: getPhotoForSubCategory(item.subCategory, idx),
-      };
-    }
-    return item;
-  });
+function normalizeProduct(item, idx = 0) {
+  const subCat = item.subCategory || item.sub_category || 'General';
+  const validImage =
+    item.image &&
+      !(typeof item.image === 'string' && item.image.startsWith('data:image/svg+xml'))
+      ? item.image
+      : getPhotoForSubCategory(subCat, idx);
+
+  return {
+    ...item,
+    title: item.title || 'Untitled Product',
+    subCategory: subCat,
+    sub_category: subCat,
+    price: Number(item.price || 0),
+    originalPrice: item.originalPrice ?? item.original_price ?? undefined,
+    original_price: item.original_price ?? item.originalPrice ?? undefined,
+    promoTag: item.promoTag || item.promo_tag || 'Best Seller',
+    promo_tag: item.promo_tag || item.promoTag || 'Best Seller',
+    stock: Number(item.stock ?? 0),
+    rating: Number(item.rating ?? 4.5),
+    image: validImage,
+  };
 }
 
 export default function App() {
@@ -53,30 +67,30 @@ export default function App() {
     return path && path !== '/' ? path : '/dashboard';
   });
 
-  const [products, setProducts] = useState(() => {
-    const seedApplied = localStorage.getItem(STORAGE_KEYS.PRODUCTS_SEED_VERSION);
-    if (!seedApplied) {
-      try {
-        localStorage.setItem(STORAGE_KEYS.PRODUCTS_SEED_VERSION, 'true');
-        localStorage.setItem(
-          STORAGE_KEYS.PRODUCTS,
-          JSON.stringify(initialSeedProducts)
-        );
-      } catch {
-        // ignore storage quota errors
-      }
-      return initialSeedProducts;
-    }
-    const saved = readStorage(STORAGE_KEYS.PRODUCTS, null);
-    return Array.isArray(saved) && saved.length > 0
-      ? ensureRealProductPhotos(saved)
-      : initialSeedProducts;
-  });
-
+  const [products, setProducts] = useState([]);
   const [cart, setCart] = useState(() => readStorage(STORAGE_KEYS.CART, []));
   const [wishlist, setWishlist] = useState(() => readStorage(STORAGE_KEYS.WISHLIST, []));
   const [orders, setOrders] = useState(() => readStorage(STORAGE_KEYS.ORDERS, []));
   const [searchQuery, setSearchQuery] = useState('');
+
+  // PostgreSQL ડેટાબેઝમાંથી બધા પ્રોડક્ટ્સ લોડ કરો
+  const loadProductsFromDatabase = async () => {
+    try {
+      const dbList = await fetchProductsFromDb();
+      if (Array.isArray(dbList) && dbList.length > 0) {
+        setProducts(dbList.map((item, idx) => normalizeProduct(item, idx)));
+      } else {
+        setProducts(initialSeedProducts);
+      }
+    } catch (err) {
+      console.error('Failed to load products from database:', err);
+      setProducts(initialSeedProducts);
+    }
+  };
+
+  useEffect(() => {
+    loadProductsFromDatabase();
+  }, []);
 
   useEffect(() => {
     try {
@@ -89,14 +103,6 @@ export default function App() {
       // ignore storage errors
     }
   }, [user]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(products));
-    } catch {
-      // ignore storage errors
-    }
-  }, [products]);
 
   useEffect(() => {
     try {
@@ -141,6 +147,7 @@ export default function App() {
 
   const handleLogin = (loggedInUser) => {
     setUser(loggedInUser);
+    loadProductsFromDatabase();
     if (loggedInUser?.role === 'admin') {
       navigate('/admin');
     } else {
@@ -155,6 +162,44 @@ export default function App() {
     sessionStorage.removeItem('currentUserEmail');
     sessionStorage.removeItem('currentUserRole');
     navigate('/login');
+  };
+
+  // Admin: નવો પ્રોડક્ટ PostgreSQL ડેટાબેઝમાં ઉમેરો
+  const handleAddProduct = async (newProductData) => {
+    const saved = await addProductToDb(newProductData);
+    const normalized = normalizeProduct(saved, 0);
+    setProducts((prev) => [normalized, ...prev]);
+    return normalized;
+  };
+
+  // Admin: પ્રોડક્ટ PostgreSQL ડેટાબેઝમાં અપડેટ કરો
+  const handleUpdateProduct = async (updatedData) => {
+    const saved = await updateProductInDb(updatedData);
+    const normalized = normalizeProduct(saved, 0);
+    setProducts((prev) =>
+      prev.map((item) => (String(item.id) === String(normalized.id) ? normalized : item))
+    );
+    return normalized;
+  };
+
+  // Admin: સ્ટોક ક્વોન્ટિટી PostgreSQL ડેટાબેઝમાં અપડેટ કરો
+  const handleUpdateStock = async (productId, nextStock) => {
+    setProducts((prev) =>
+      prev.map((item) =>
+        String(item.id) === String(productId) ? { ...item, stock: nextStock } : item
+      )
+    );
+    try {
+      await updateProductStockInDb(productId, nextStock);
+    } catch (err) {
+      console.error('Failed to update stock in DB:', err);
+    }
+  };
+
+  // Admin: પ્રોડક્ટ PostgreSQL ડેટાબેઝમાંથી ડિલીટ કરો
+  const handleDeleteProduct = async (productId) => {
+    await deleteProductFromDb(productId);
+    setProducts((prev) => prev.filter((item) => String(item.id) !== String(productId)));
   };
 
   const handleAddToCart = (product, qty = 1) => {
@@ -192,6 +237,23 @@ export default function App() {
     setCart([]);
   };
 
+  const handlePlaceOrder = async (newOrder) => {
+    try {
+      await createOrderInDb({
+        customer_name: user?.name || 'Customer',
+        customer_email:
+          user?.email || sessionStorage.getItem('currentUserEmail') || 'customer@globemart.local',
+        total: Number(newOrder.totalAmount || newOrder.total || 0),
+        items: newOrder.items || cart,
+      });
+    } catch (err) {
+      console.error('Order DB save warning:', err);
+    }
+    setOrders((prev) => [newOrder, ...prev]);
+    setCart([]);
+    navigate('/orders');
+  };
+
   const handleToggleWishlist = (product) => {
     if (!product) return;
     setWishlist((prev) => {
@@ -201,12 +263,6 @@ export default function App() {
       }
       return [...prev, product];
     });
-  };
-
-  const handlePlaceOrder = (newOrder) => {
-    setOrders((prev) => [newOrder, ...prev]);
-    setCart([]);
-    navigate('/orders');
   };
 
   const handleUpdateProfile = (updatedFields) => {
@@ -233,12 +289,14 @@ export default function App() {
   if (user.role === 'admin' || currentPath === '/admin') {
     return (
       <AdminPanel
-        user={user}
-        onLogout={handleLogout}
+        userName={user.name}
+        userAvatar={user.avatar}
         products={products}
-        setProducts={setProducts}
-        orders={orders}
-        setOrders={setOrders}
+        onAddProduct={handleAddProduct}
+        onUpdateProduct={handleUpdateProduct}
+        onDeleteProduct={handleDeleteProduct}
+        onUpdateStock={handleUpdateStock}
+        onLogout={handleLogout}
         onNavigate={navigate}
       />
     );

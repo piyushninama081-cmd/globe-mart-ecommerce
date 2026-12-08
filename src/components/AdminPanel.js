@@ -46,6 +46,7 @@ export default function AdminPanel({
     const [imageUrl, setImageUrl] = useState('');
     const [error, setError] = useState('');
     const [success, setSuccess] = useState('');
+    const [saving, setSaving] = useState(false);
     const [searchTerm, setSearchTerm] = useState('');
 
     // Admin view of session orders
@@ -100,7 +101,7 @@ export default function AdminPanel({
         window.scrollTo({ top: 0, behavior: 'smooth' });
     };
 
-    const handleSaveProduct = (e) => {
+    const handleSaveProduct = async (e) => {
         e.preventDefault();
         setError('');
         setSuccess('');
@@ -126,43 +127,50 @@ export default function AdminPanel({
             imageUrl.trim() ||
             makeProductImage(title.trim(), subCategory, '2563eb');
 
-        if (editingProductId) {
-            onUpdateProduct({
-                id: editingProductId,
+        try {
+            setSaving(true);
+
+            if (editingProductId) {
+                await onUpdateProduct({
+                    id: editingProductId,
+                    title: title.trim(),
+                    category,
+                    subCategory,
+                    price: parsedPrice,
+                    originalPrice: parsedOriginal && parsedOriginal > parsedPrice ? parsedOriginal : undefined,
+                    stock: parsedStock,
+                    promoTag,
+                    description:
+                        description.trim() || `${title.trim()} in ${category} (${subCategory}).`,
+                    image: finalImage,
+                });
+                setSuccess(`Updated "${title.trim()}" in database successfully.`);
+                resetForm();
+                return;
+            }
+
+            const newProduct = {
                 title: title.trim(),
                 category,
                 subCategory,
                 price: parsedPrice,
                 originalPrice: parsedOriginal && parsedOriginal > parsedPrice ? parsedOriginal : undefined,
                 stock: parsedStock,
+                rating: 4.8,
                 promoTag,
                 description:
                     description.trim() || `${title.trim()} in ${category} (${subCategory}).`,
                 image: finalImage,
-            });
-            setSuccess(`Updated "${title.trim()}" successfully.`);
+            };
+
+            await onAddProduct(newProduct);
+            setSuccess(`Added "${newProduct.title}" to database with ${parsedStock} in stock.`);
             resetForm();
-            return;
+        } catch (err) {
+            setError(err.message || 'Failed to save product to database.');
+        } finally {
+            setSaving(false);
         }
-
-        const newProduct = {
-            id: Date.now(),
-            title: title.trim(),
-            category,
-            subCategory,
-            price: parsedPrice,
-            originalPrice: parsedOriginal && parsedOriginal > parsedPrice ? parsedOriginal : undefined,
-            stock: parsedStock,
-            rating: 4.8,
-            promoTag,
-            description:
-                description.trim() || `${title.trim()} in ${category} (${subCategory}).`,
-            image: finalImage,
-        };
-
-        onAddProduct(newProduct);
-        setSuccess(`Added "${newProduct.title}" with ${parsedStock} in stock.`);
-        resetForm();
     };
 
     const handleUpdateOrderStatus = (orderId, nextStatus) => {
@@ -542,6 +550,7 @@ export default function AdminPanel({
 
                             <button
                                 type="submit"
+                                disabled={saving}
                                 style={{
                                     width: '100%',
                                     padding: '11px 18px',
@@ -551,10 +560,15 @@ export default function AdminPanel({
                                     borderRadius: '10px',
                                     fontSize: '14.5px',
                                     fontWeight: 700,
-                                    cursor: 'pointer',
+                                    cursor: saving ? 'not-allowed' : 'pointer',
+                                    opacity: saving ? 0.7 : 1,
                                 }}
                             >
-                                {editingProductId ? 'Save Product Changes' : '+ Add Product to Store'}
+                                {saving
+                                    ? 'Saving to Database...'
+                                    : editingProductId
+                                        ? 'Save Product Changes'
+                                        : '+ Add Product to Store'}
                             </button>
                         </form>
 
@@ -686,9 +700,14 @@ export default function AdminPanel({
                                                 {onDeleteProduct && (
                                                     <button
                                                         type="button"
-                                                        onClick={() => {
-                                                            if (editingProductId === item.id) resetForm();
-                                                            onDeleteProduct(item.id);
+                                                        onClick={async () => {
+                                                            try {
+                                                                if (editingProductId === item.id) resetForm();
+                                                                await onDeleteProduct(item.id);
+                                                                setSuccess(`Deleted "${item.title}" from database.`);
+                                                            } catch (err) {
+                                                                setError(err.message || 'Failed to delete product.');
+                                                            }
                                                         }}
                                                         style={{
                                                             padding: '5px 9px',

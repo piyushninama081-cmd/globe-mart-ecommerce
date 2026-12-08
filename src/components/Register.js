@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { registerUserInDb } from '../api';
 import './Login.css';
 
 export default function Register({ onSwitchToLogin }) {
@@ -8,8 +9,9 @@ export default function Register({ onSwitchToLogin }) {
     const [address, setAddress] = useState('');
     const [error, setError] = useState('');
     const [success, setSuccess] = useState('');
+    const [loading, setLoading] = useState(false);
 
-    const handleRegister = (e) => {
+    const handleRegister = async (e) => {
         e.preventDefault();
         setError('');
         setSuccess('');
@@ -27,33 +29,22 @@ export default function Register({ onSwitchToLogin }) {
         const normalizedEmail = email.trim().toLowerCase();
 
         try {
-            const existingUsers =
-                JSON.parse(localStorage.getItem('storeRegisteredUsers')) || [];
-            if (
-                normalizedEmail === 'piyush@gmail.com' ||
-                existingUsers.some((u) => u.email.toLowerCase() === normalizedEmail)
-            ) {
-                setError('An account with this email already exists. Please sign in.');
-                return;
-            }
+            setLoading(true);
+            await registerUserInDb({
+                fullName: name.trim(),
+                email: normalizedEmail,
+                password,
+                role: 'user',
+            });
 
-            const nextUsers = [
-                ...existingUsers,
-                {
-                    name: name.trim(),
-                    email: normalizedEmail,
-                    password,
-                    address: address.trim(),
-                    avatar: '',
-                },
-            ];
-            localStorage.setItem('storeRegisteredUsers', JSON.stringify(nextUsers));
-            setSuccess('Account created! Redirecting to Sign In...');
+            setSuccess('Account created in database! Redirecting to Sign In...');
             setTimeout(() => {
                 if (onSwitchToLogin) onSwitchToLogin();
             }, 900);
-        } catch {
-            setError('Unable to save account in browser storage.');
+        } catch (err) {
+            setError(err.message || 'Unable to create account.');
+        } finally {
+            setLoading(false);
         }
     };
 
@@ -157,8 +148,8 @@ export default function Register({ onSwitchToLogin }) {
                     </div>
                 </div>
 
-                <button type="submit" className="login-btn">
-                    Create Account
+                <button type="submit" className="login-btn" disabled={loading}>
+                    {loading ? 'Creating Account...' : 'Create Account'}
                 </button>
 
                 <div className="login-divider">

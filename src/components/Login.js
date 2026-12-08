@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { loginUserInDb } from '../api';
 import './Login.css';
 
 const VALID_EMAIL = 'piyush@gmail.com';
@@ -11,8 +12,9 @@ export default function Login({ onLogin, onSwitchToRegister }) {
     const [password, setPassword] = useState('');
     const [showPassword, setShowPassword] = useState(false);
     const [error, setError] = useState('');
+    const [loading, setLoading] = useState(false);
 
-    const handleSubmit = (e) => {
+    const handleSubmit = async (e) => {
         e.preventDefault();
 
         if (!email.trim() || !password) {
@@ -31,6 +33,7 @@ export default function Login({ onLogin, onSwitchToRegister }) {
             sessionStorage.setItem('currentUserRole', 'admin');
             onLogin({
                 name: 'Admin',
+                email: 'admin@globemart.local',
                 role: 'admin',
                 address: '',
                 avatar: '',
@@ -44,6 +47,7 @@ export default function Login({ onLogin, onSwitchToRegister }) {
             sessionStorage.setItem('currentUserRole', 'user');
             onLogin({
                 name: 'Piyush',
+                email: trimmedInput,
                 role: 'user',
                 address: '',
                 avatar: '',
@@ -51,30 +55,30 @@ export default function Login({ onLogin, onSwitchToRegister }) {
             return;
         }
 
+        // PostgreSQL ડેટાબેઝમાંથી રજિસ્ટર્ડ યુઝર લોગિન ચેક કરો
         try {
-            const registeredUsers = JSON.parse(localStorage.getItem('storeRegisteredUsers')) || [];
-            const matchedUser = registeredUsers.find(
-                (u) => u.email.toLowerCase() === trimmedInput && u.password === password
-            );
+            setLoading(true);
+            setError('');
+            const dbUser = await loginUserInDb({
+                email: trimmedInput,
+                password,
+            });
 
-            if (matchedUser) {
-                setError('');
-                sessionStorage.setItem('currentUserEmail', matchedUser.email);
-                sessionStorage.setItem('currentUserRole', 'user');
-                onLogin({
-                    name: matchedUser.name,
-                    role: 'user',
-                    address: matchedUser.address || '',
-                    avatar: matchedUser.avatar || '',
-                });
-                return;
-            }
-        } catch {
-            // ignore storage errors
+            sessionStorage.setItem('currentUserEmail', dbUser.email);
+            sessionStorage.setItem('currentUserRole', dbUser.role || 'user');
+            onLogin({
+                name: dbUser.full_name,
+                email: dbUser.email,
+                role: dbUser.role || 'user',
+                address: '',
+                avatar: '',
+            });
+        } catch (err) {
+            setError(err.message || 'Email/username or password is incorrect. Try again.');
+            setPassword('');
+        } finally {
+            setLoading(false);
         }
-
-        setError('Email/username or password is incorrect. Try again.');
-        setPassword('');
     };
 
     return (
@@ -152,8 +156,8 @@ export default function Login({ onLogin, onSwitchToRegister }) {
                     </div>
                 </div>
 
-                <button type="submit" className="login-btn">
-                    <span>Sign in</span>
+                <button type="submit" className="login-btn" disabled={loading}>
+                    <span>{loading ? 'Signing in...' : 'Sign in'}</span>
                 </button>
 
                 <p className="login-terms">
