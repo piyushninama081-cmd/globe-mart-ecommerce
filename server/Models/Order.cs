@@ -33,7 +33,19 @@ public class Order
 
     [Column("status")]
     [JsonPropertyName("status")]
-    public string Status { get; set; } = "Confirmed";
+    public string Status { get; set; } = "Pending Verification";
+
+    [Column("payment_method")]
+    [JsonPropertyName("payment_method")]
+    public string PaymentMethod { get; set; } = "UPI";
+
+    [Column("utr_number")]
+    [JsonPropertyName("utr_number")]
+    public string UtrNumber { get; set; } = string.Empty;
+
+    [Column("shipping_address")]
+    [JsonPropertyName("shipping_address")]
+    public string ShippingAddress { get; set; } = string.Empty;
 
     [Required]
     [Column("items", TypeName = "jsonb")]

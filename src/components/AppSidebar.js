@@ -1,244 +1,393 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { CATEGORY_TREE, PROMO_TAGS } from '../data/products';
 
-const CATEGORY_ICONS = {
-    "Men's Wear": '👔',
-    "Women's Wear": '👗',
-    "Kids' Wear": '🧸',
-    'Footwear & Accessories': '👟',
-    'Electronics & Gadgets': '💻',
-    'Home & Kitchen': '🏠',
-    'Grocery & Essentials': '🛒',
-};
-
 export default function AppSidebar({
-    currentPath,
+    currentPath = '/dashboard',
     onNavigate,
-    isCollapsed,
+    isCollapsed = false,
     onToggleCollapse,
     userOrdersCount = 0,
     wishlistCount = 0,
     cartCount = 0,
-    totalProductsCount = 0,
-    categoryCounts = {},
     selectedCategory = 'All',
-    selectedSubCategory = 'All',
-    selectedPromos = [],
-    searchQuery = '',
-    maxPrice = 60000,
+    selectedSubCategory = '',
+    selectedPromoTag = '',
+    maxPrice = 10000,
+    categoryCounts = {},
+    onSearchChange,
+    onSelectAllCategories,
     onCategoryClick,
     onSubCategoryClick,
-    onSelectAllCategories,
     onTogglePromoTag,
-    onSearchChange,
     onMaxPriceChange,
-    onResetFilters,
 }) {
-    const isDashboardRoute = currentPath === '/dashboard';
+    const [expandedCategory, setExpandedCategory] = useState(null);
+
+    const handleCategorySelect = (categoryName) => {
+        setExpandedCategory((prev) =>
+            prev === categoryName ? null : categoryName
+        );
+        if (onCategoryClick) {
+            onCategoryClick(categoryName);
+        }
+        if (currentPath !== '/dashboard' && onNavigate) {
+            onNavigate('/dashboard');
+        }
+    };
+
+    const handleSubCategorySelect = (categoryName, subName) => {
+        if (onSubCategoryClick) {
+            onSubCategoryClick(categoryName, subName);
+        }
+        if (currentPath !== '/dashboard' && onNavigate) {
+            onNavigate('/dashboard');
+        }
+    };
+
+    const handleShowAll = () => {
+        setExpandedCategory(null);
+        if (onSelectAllCategories) {
+            onSelectAllCategories();
+        }
+        if (onSearchChange) {
+            onSearchChange('');
+        }
+        if (currentPath !== '/dashboard' && onNavigate) {
+            onNavigate('/dashboard');
+        }
+    };
 
     return (
         <aside
-            className={`sidebar ${isCollapsed ? 'collapsed' : ''}`}
-            aria-label="Persistent Left Sidebar Navigation"
+            className={`app-sidebar ${isCollapsed ? 'collapsed' : 'expanded'}`}
+            style={{
+                width: isCollapsed ? '72px' : '270px',
+                minWidth: isCollapsed ? '72px' : '270px',
+                background: '#ffffff',
+                borderRight: '1px solid #e2e8f0',
+                padding: isCollapsed ? '14px 8px' : '18px 14px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '16px',
+                transition: 'width 0.2s ease',
+                overflowY: 'auto',
+            }}
         >
-            <div className="sidebar-header">
-                <div className="sidebar-header-title-wrap">
-                    <h2>Navigation</h2>
-                    {isDashboardRoute && onResetFilters && (
-                        <button type="button" className="clear-btn" onClick={onResetFilters}>
-                            Clear All
-                        </button>
-                    )}
-                </div>
+            {/* Collapse Toggle */}
+            <button
+                type="button"
+                onClick={onToggleCollapse}
+                aria-label={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+                style={{
+                    alignSelf: isCollapsed ? 'center' : 'flex-end',
+                    padding: '6px 10px',
+                    borderRadius: '8px',
+                    border: '1px solid #cbd5e1',
+                    background: '#f8fafc',
+                    color: '#0f172a',
+                    fontSize: '12px',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                }}
+            >
+                {isCollapsed ? '→' : '← Hide'}
+            </button>
+
+            {/* Quick Navigation */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                {!isCollapsed && (
+                    <div
+                        style={{
+                            fontSize: '11px',
+                            fontWeight: 700,
+                            color: '#64748b',
+                            textTransform: 'uppercase',
+                            letterSpacing: '0.05em',
+                            paddingLeft: '8px',
+                            marginBottom: '2px',
+                        }}
+                    >
+                        Navigation
+                    </div>
+                )}
 
                 <button
                     type="button"
-                    className="collapse-toggle-btn"
-                    onClick={onToggleCollapse}
-                    aria-label={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+                    onClick={handleShowAll}
+                    style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: isCollapsed ? 'center' : 'space-between',
+                        padding: '10px 12px',
+                        borderRadius: '10px',
+                        border: 'none',
+                        background:
+                            currentPath === '/dashboard' && selectedCategory === 'All'
+                                ? 'linear-gradient(135deg, #2563eb, #7c3aed)'
+                                : '#f8fafc',
+                        color:
+                            currentPath === '/dashboard' && selectedCategory === 'All'
+                                ? '#ffffff'
+                                : '#0f172a',
+                        fontWeight: 700,
+                        fontSize: '13.5px',
+                        cursor: 'pointer',
+                    }}
                 >
-                    <span className="arrow-icon" aria-hidden="true">→</span>
+                    <span>{isCollapsed ? 'All' : 'All Products'}</span>
+                    {!isCollapsed && (
+                        <span style={{ fontSize: '12px', opacity: 0.85 }}>
+                            {categoryCounts.All ?? 0}
+                        </span>
+                    )}
+                </button>
+
+                <button
+                    type="button"
+                    onClick={() => onNavigate && onNavigate('/cart')}
+                    style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: isCollapsed ? 'center' : 'space-between',
+                        padding: '10px 12px',
+                        borderRadius: '10px',
+                        border: 'none',
+                        background: currentPath === '/cart' ? '#eff6ff' : 'transparent',
+                        color: currentPath === '/cart' ? '#2563eb' : '#334155',
+                        fontWeight: 600,
+                        fontSize: '13.5px',
+                        cursor: 'pointer',
+                    }}
+                >
+                    <span>{isCollapsed ? '🛒' : '🛒 Cart'}</span>
+                    {!isCollapsed && <span>{cartCount}</span>}
+                </button>
+
+                <button
+                    type="button"
+                    onClick={() => onNavigate && onNavigate('/wishlist')}
+                    style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: isCollapsed ? 'center' : 'space-between',
+                        padding: '10px 12px',
+                        borderRadius: '10px',
+                        border: 'none',
+                        background: currentPath === '/wishlist' ? '#fdf2f8' : 'transparent',
+                        color: currentPath === '/wishlist' ? '#db2777' : '#334155',
+                        fontWeight: 600,
+                        fontSize: '13.5px',
+                        cursor: 'pointer',
+                    }}
+                >
+                    <span>{isCollapsed ? '❤️' : '❤️ Wishlist'}</span>
+                    {!isCollapsed && <span>{wishlistCount}</span>}
+                </button>
+
+                <button
+                    type="button"
+                    onClick={() => onNavigate && onNavigate('/orders')}
+                    style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: isCollapsed ? 'center' : 'space-between',
+                        padding: '10px 12px',
+                        borderRadius: '10px',
+                        border: 'none',
+                        background: currentPath === '/orders' ? '#eff6ff' : 'transparent',
+                        color: currentPath === '/orders' ? '#2563eb' : '#334155',
+                        fontWeight: 600,
+                        fontSize: '13.5px',
+                        cursor: 'pointer',
+                    }}
+                >
+                    <span>{isCollapsed ? '📦' : '📦 Orders'}</span>
+                    {!isCollapsed && <span>{userOrdersCount}</span>}
                 </button>
             </div>
 
-            <button
-                type="button"
-                className={`sidebar-orders-btn ${currentPath === '/dashboard' ? 'active' : ''}`}
-                onClick={() => onNavigate('/dashboard')}
-            >
-                <span className="sidebar-orders-label">
-                    <span>🏠</span>
-                    <span className="sidebar-orders-text">Dashboard</span>
-                </span>
-            </button>
-
-            <button
-                type="button"
-                className={`sidebar-orders-btn ${currentPath === '/wishlist' ? 'active' : ''}`}
-                onClick={() => onNavigate('/wishlist')}
-            >
-                <span className="sidebar-orders-label">
-                    <span>❤️</span>
-                    <span className="sidebar-orders-text">Wishlist</span>
-                </span>
-                <span className="sidebar-orders-badge">{wishlistCount}</span>
-            </button>
-
-            <button
-                type="button"
-                className={`sidebar-orders-btn ${currentPath.startsWith('/orders') ? 'active' : ''}`}
-                onClick={() => onNavigate('/orders')}
-            >
-                <span className="sidebar-orders-label">
-                    <span>📦</span>
-                    <span className="sidebar-orders-text">My Order</span>
-                </span>
-                <span className="sidebar-orders-badge">{userOrdersCount}</span>
-            </button>
-
-            <button
-                type="button"
-                className={`sidebar-orders-btn ${currentPath === '/profile' ? 'active' : ''}`}
-                onClick={() => onNavigate('/profile')}
-            >
-                <span className="sidebar-orders-label">
-                    <span>👤</span>
-                    <span className="sidebar-orders-text">Profile Page</span>
-                </span>
-            </button>
-
-            <button
-                type="button"
-                className={`sidebar-orders-btn ${currentPath === '/profile/edit' ? 'active' : ''}`}
-                onClick={() => onNavigate('/profile/edit')}
-            >
-                <span className="sidebar-orders-label">
-                    <span>✏️</span>
-                    <span className="sidebar-orders-text">Edit Profile</span>
-                </span>
-            </button>
-
-            <button
-                type="button"
-                className={`sidebar-orders-btn ${currentPath === '/cart' ? 'active' : ''}`}
-                onClick={() => onNavigate('/cart')}
-            >
-                <span className="sidebar-orders-label">
-                    <span>🛒</span>
-                    <span className="sidebar-orders-text">Cart Page</span>
-                </span>
-                <span className="sidebar-orders-badge">{cartCount}</span>
-            </button>
-
-            <div className="sidebar-collapsible-panel">
-                <input
-                    type="text"
-                    className="sidebar-search"
-                    placeholder="Search products..."
-                    value={searchQuery}
-                    onChange={(e) => {
-                        if (!isDashboardRoute) onNavigate('/dashboard');
-                        onSearchChange(e.target.value);
-                    }}
-                />
-            </div>
-
-            <div className="sidebar-section-title">Categories</div>
-            <ul className="category-list">
-                <li>
-                    <button
-                        type="button"
-                        className={'category-btn ' + (isDashboardRoute && selectedCategory === 'All' ? 'active' : '')}
-                        onClick={() => {
-                            onSelectAllCategories();
-                            if (!isDashboardRoute) onNavigate('/dashboard');
+            {/* Category Filter Section */}
+            {!isCollapsed && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                    <div
+                        style={{
+                            fontSize: '11px',
+                            fontWeight: 700,
+                            color: '#64748b',
+                            textTransform: 'uppercase',
+                            letterSpacing: '0.05em',
+                            paddingLeft: '8px',
+                            marginBottom: '2px',
                         }}
                     >
-                        <span className="category-btn-left">
-                            <span>✨</span>
-                            <span className="category-text">All Categories</span>
-                        </span>
-                        <span className="count-badge">{totalProductsCount}</span>
-                    </button>
-                </li>
+                        Categories
+                    </div>
 
-                {Object.keys(CATEGORY_TREE).map((category) => {
-                    const isSelected = isDashboardRoute && selectedCategory === category;
-                    const icon = CATEGORY_ICONS[category] || '🏷️';
-                    return (
-                        <li key={category}>
-                            <button
-                                type="button"
-                                className={'category-btn ' + (isSelected ? 'active' : '')}
-                                onClick={() => {
-                                    onCategoryClick(category);
-                                    if (!isDashboardRoute) onNavigate('/dashboard');
-                                }}
-                            >
-                                <span className="category-btn-left">
-                                    <span>{icon}</span>
-                                    <span className="category-text">{category}</span>
-                                </span>
-                                <span className="count-badge">{categoryCounts[category] || 0}</span>
-                            </button>
+                    {Object.entries(CATEGORY_TREE).map(([catName, subList]) => {
+                        const isActive =
+                            selectedCategory === catName && !selectedSubCategory;
+                        const isExpanded =
+                            expandedCategory === catName || selectedCategory === catName;
+                        const count = categoryCounts[catName] ?? 0;
 
-                            {isSelected && !isCollapsed && (
-                                <ul className="subcategory-list">
-                                    {CATEGORY_TREE[category].map((sub) => (
-                                        <li key={sub}>
-                                            <button
-                                                type="button"
-                                                className={'subcategory-btn ' + (selectedSubCategory === sub ? 'active' : '')}
-                                                onClick={() => onSubCategoryClick(sub)}
-                                            >
-                                                {sub}
-                                            </button>
-                                        </li>
-                                    ))}
-                                </ul>
-                            )}
-                        </li>
-                    );
-                })}
-            </ul>
+                        return (
+                            <div key={catName}>
+                                <button
+                                    type="button"
+                                    onClick={() => handleCategorySelect(catName)}
+                                    style={{
+                                        width: '100%',
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'space-between',
+                                        padding: '9px 12px',
+                                        borderRadius: '10px',
+                                        border: isActive
+                                            ? '1.5px solid #2563eb'
+                                            : '1px solid transparent',
+                                        background: isActive ? '#eff6ff' : 'transparent',
+                                        color: isActive ? '#1d4ed8' : '#0f172a',
+                                        fontWeight: isActive ? 700 : 600,
+                                        fontSize: '13.5px',
+                                        textAlign: 'left',
+                                        cursor: 'pointer',
+                                    }}
+                                >
+                                    <span>{catName}</span>
+                                    <span
+                                        style={{
+                                            fontSize: '11.5px',
+                                            fontWeight: 700,
+                                            color: isActive ? '#1d4ed8' : '#64748b',
+                                            background: isActive ? '#dbeafe' : '#f1f5f9',
+                                            padding: '2px 7px',
+                                            borderRadius: '999px',
+                                        }}
+                                    >
+                                        {count}
+                                    </span>
+                                </button>
 
-            <div className="sidebar-collapsible-panel">
-                <div className="sidebar-section-title">Promotional Offers</div>
-                <div className="promo-list">
-                    {PROMO_TAGS.map((tag) => (
-                        <label key={tag} className="promo-checkbox">
-                            <input
-                                type="checkbox"
-                                checked={selectedPromos.includes(tag)}
-                                onChange={() => {
-                                    if (!isDashboardRoute) onNavigate('/dashboard');
-                                    onTogglePromoTag(tag);
-                                }}
-                            />
-                            <span>{tag}</span>
-                        </label>
-                    ))}
+                                {isExpanded && Array.isArray(subList) && subList.length > 0 && (
+                                    <div
+                                        style={{
+                                            display: 'flex',
+                                            flexDirection: 'column',
+                                            gap: '4px',
+                                            paddingLeft: '18px',
+                                            marginTop: '4px',
+                                        }}
+                                    >
+                                        {subList.map((subName) => {
+                                            const isSubActive =
+                                                selectedCategory === catName &&
+                                                selectedSubCategory === subName;
+
+                                            return (
+                                                <button
+                                                    key={subName}
+                                                    type="button"
+                                                    onClick={() =>
+                                                        handleSubCategorySelect(catName, subName)
+                                                    }
+                                                    style={{
+                                                        width: '100%',
+                                                        textAlign: 'left',
+                                                        padding: '6px 10px',
+                                                        borderRadius: '8px',
+                                                        border: 'none',
+                                                        background: isSubActive
+                                                            ? '#dbeafe'
+                                                            : 'transparent',
+                                                        color: isSubActive ? '#1d4ed8' : '#475569',
+                                                        fontWeight: isSubActive ? 700 : 500,
+                                                        fontSize: '12.5px',
+                                                        cursor: 'pointer',
+                                                    }}
+                                                >
+                                                    • {subName}
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+                                )}
+                            </div>
+                        );
+                    })}
                 </div>
+            )}
 
-                <div className="sidebar-section-title">Price Range</div>
-                <div className="price-filter">
-                    <div className="price-label">
-                        <span>Up to:</span>
-                        <span>₹{maxPrice.toLocaleString()}</span>
+            {/* Promo Tags Filter */}
+            {!isCollapsed && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                    <div
+                        style={{
+                            fontSize: '11px',
+                            fontWeight: 700,
+                            color: '#64748b',
+                            textTransform: 'uppercase',
+                            letterSpacing: '0.05em',
+                            paddingLeft: '8px',
+                        }}
+                    >
+                        Deals & Tags
+                    </div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', padding: '0 4px' }}>
+                        {PROMO_TAGS.map((tag) => {
+                            const active = selectedPromoTag === tag;
+                            return (
+                                <button
+                                    key={tag}
+                                    type="button"
+                                    onClick={() => onTogglePromoTag && onTogglePromoTag(tag)}
+                                    style={{
+                                        padding: '5px 10px',
+                                        borderRadius: '999px',
+                                        border: active ? 'none' : '1px solid #cbd5e1',
+                                        background: active ? '#0f172a' : '#f8fafc',
+                                        color: active ? '#ffffff' : '#334155',
+                                        fontSize: '11.5px',
+                                        fontWeight: 600,
+                                        cursor: 'pointer',
+                                    }}
+                                >
+                                    {tag}
+                                </button>
+                            );
+                        })}
+                    </div>
+                </div>
+            )}
+
+            {/* Max Price Filter */}
+            {!isCollapsed && (
+                <div style={{ padding: '0 6px' }}>
+                    <div
+                        style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            fontSize: '12px',
+                            fontWeight: 700,
+                            color: '#0f172a',
+                            marginBottom: '6px',
+                        }}
+                    >
+                        <span>Max Price</span>
+                        <span>₹{Number(maxPrice).toLocaleString()}</span>
                     </div>
                     <input
                         type="range"
-                        min="50"
-                        max="60000"
-                        step="50"
+                        min="200"
+                        max="10000"
+                        step="100"
                         value={maxPrice}
-                        onChange={(e) => {
-                            if (!isDashboardRoute) onNavigate('/dashboard');
-                            onMaxPriceChange(Number(e.target.value));
-                        }}
+                        onChange={(e) =>
+                            onMaxPriceChange && onMaxPriceChange(Number(e.target.value))
+                        }
+                        style={{ width: '100%', cursor: 'pointer' }}
                     />
                 </div>
-            </div>
+            )}
         </aside>
     );
 }

@@ -1,622 +1,574 @@
 import React, { useState, useMemo } from 'react';
+import Navbar from './Navbar';
+import AppSidebar from './AppSidebar';
 import UpiQrPaymentBox from './UpiQrPaymentBox';
-
-const MERCHANT_UPI_ID = 'ninamamanish45@okicici';
-
-const COUPON_RULES = {
-    SAVE10: {
-        code: 'SAVE10',
-        label: '10% Instant Discount',
-        minSubtotal: 0,
-        calculate: (sub) => Math.round(sub * 0.1),
-    },
-    WELCOME200: {
-        code: 'WELCOME200',
-        label: 'Flat ₹200 Off (Orders ₹999+)',
-        minSubtotal: 999,
-        calculate: () => 200,
-    },
-    GLOBE15: {
-        code: 'GLOBE15',
-        label: '15% Mega Saver (Orders ₹2,499+)',
-        minSubtotal: 2499,
-        calculate: (sub) => Math.round(sub * 0.15),
-    },
-};
+import { getPhotoForSubCategory } from '../data/products';
+import './Dashboard.css';
 
 export default function CartPage({
-    cartItems = [],
-    products = [],
-    userAddress = '',
-    onIncreaseQty,
-    onDecreaseQty,
-    onRemoveItem,
+    user,
+    onLogout,
+    cart = [],
+    cartCount = 0,
+    wishlistCount = 0,
+    ordersCount = 0,
+    categoryCounts = {},
+    onUpdateCartQty,
+    onRemoveFromCart,
     onClearCart,
-    onBackToShop,
-    onCheckout,
+    onPlaceOrder,
+    onNavigate,
+    currentPath = '/cart',
+    searchQuery = '',
+    onSearchChange,
 }) {
-    const [deliveryAddress, setDeliveryAddress] = useState(userAddress || '');
-    const [addressError, setAddressError] = useState('');
-    const [paymentMethod, setPaymentMethod] = useState('UPI');
-    const [upiPaymentStatus, setUpiPaymentStatus] = useState('Pending Verification');
-    const [upiUtrNumber, setUpiUtrNumber] = useState('');
-    const [orderPlacedSummary, setOrderPlacedSummary] = useState(null);
-
-    const [couponInput, setCouponInput] = useState('');
-    const [appliedCoupon, setAppliedCoupon] = useState(null);
-    const [couponMessage, setCouponMessage] = useState({ type: '', text: '' });
+    const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(true);
+    const [deliveryAddress, setDeliveryAddress] = useState(user?.address || '');
+    const [paymentMethod, setPaymentMethod] = useState('COD');
+    const [upiStatus, setUpiStatus] = useState('Pending Verification');
+    const [utrNumber, setUtrNumber] = useState('');
+    const [promoCode, setPromoCode] = useState('');
+    const [discountApplied, setDiscountApplied] = useState(0);
+    const [promoMsg, setPromoMsg] = useState('');
+    const [checkoutError, setCheckoutError] = useState('');
 
     const subtotal = useMemo(
         () =>
-            cartItems.reduce(
-                (sum, item) => sum + (Number(item.price) || 0) * (Number(item.quantity) || 0),
+            cart.reduce(
+                (sum, item) => sum + Number(item.price || 0) * Number(item.quantity || 1),
                 0
             ),
-        [cartItems]
+        [cart]
     );
 
-    const discountAmount = useMemo(() => {
-        if (!appliedCoupon || subtotal < appliedCoupon.minSubtotal) return 0;
-        return Math.min(subtotal, appliedCoupon.calculate(subtotal));
-    }, [appliedCoupon, subtotal]);
+    const deliveryFee = subtotal > 0 && subtotal < 999 ? 49 : 0;
+    const totalAmount = Math.max(0, subtotal - discountApplied + deliveryFee);
 
-    const discountedSubtotal = Math.max(0, subtotal - discountAmount);
-    const deliveryFee = discountedSubtotal === 0 || discountedSubtotal >= 999 ? 0 : 49;
-    const grandTotal = discountedSubtotal + deliveryFee;
-
-    const uniqueOrderRef = useMemo(() => {
-        return `UPI-${Date.now().toString().slice(-8)}-${Math.random()
-            .toString(36)
-            .substring(2, 6)
-            .toUpperCase()}`;
-    }, [cartItems.length, grandTotal]);
-
-    const getMaxStockForItem = (item) => {
-        const match = products.find((p) => p.id === item.id);
-        const raw = match ? match.stock : item.stock;
-        return typeof raw === 'number' && Number.isFinite(raw) ? Math.max(0, raw) : 20;
-    };
-
-    const handleApplyCoupon = () => {
-        const normalized = couponInput.trim().toUpperCase();
-        if (!normalized) {
-            setCouponMessage({ type: 'error', text: 'Enter a promo code (e.g. SAVE10, WELCOME200).' });
-            return;
-        }
-
-        const rule = COUPON_RULES[normalized];
-        if (!rule) {
-            setCouponMessage({
-                type: 'error',
-                text: 'Invalid promo code. Try SAVE10, WELCOME200, or GLOBE15.',
-            });
-            return;
-        }
-
-        if (subtotal < rule.minSubtotal) {
-            setCouponMessage({
-                type: 'error',
-                text: `${rule.code} requires a minimum subtotal of ₹${rule.minSubtotal.toLocaleString()}.`,
-            });
-            return;
-        }
-
-        setAppliedCoupon(rule);
-        setCouponMessage({
-            type: 'success',
-            text: `Applied ${rule.code}: ${rule.label}!`,
-        });
-    };
-
-    const handleRemoveCoupon = () => {
-        setAppliedCoupon(null);
-        setCouponInput('');
-        setCouponMessage({ type: '', text: '' });
-    };
-
-    const handlePlaceOrder = (e) => {
+    const handleApplyPromo = (e) => {
         e.preventDefault();
-        setAddressError('');
+        const code = promoCode.trim().toUpperCase();
+        if (!code) {
+            setPromoMsg('Enter a promo code first.');
+            return;
+        }
+        if (code === 'GLOBE10') {
+            const off = Math.round(subtotal * 0.1);
+            setDiscountApplied(off);
+            setPromoMsg(`Code GLOBE10 applied! You saved ₹${off.toLocaleString()}.`);
+        } else if (code === 'WELCOME200' && subtotal >= 1000) {
+            setDiscountApplied(200);
+            setPromoMsg('Code WELCOME200 applied! You saved ₹200.');
+        } else {
+            setDiscountApplied(0);
+            setPromoMsg('Invalid code or minimum order not met. Try GLOBE10.');
+        }
+    };
 
-        if (!cartItems.length) return;
-
-        const trimmedAddress = deliveryAddress.trim();
-        if (!trimmedAddress) {
-            setAddressError('Please enter a delivery address before placing the order.');
+    const handleCheckout = () => {
+        setCheckoutError('');
+        if (cart.length === 0) {
+            setCheckoutError('Your cart is empty. Add products before placing an order.');
+            return;
+        }
+        if (!deliveryAddress.trim()) {
+            setCheckoutError('Please enter a delivery address to place your order.');
             return;
         }
 
-        const paymentDetails =
-            paymentMethod === 'UPI'
-                ? {
-                    method: 'UPI QR Payment',
-                    merchantUpiId: MERCHANT_UPI_ID,
-                    upiOrderRef: uniqueOrderRef,
-                    paymentStatus: upiPaymentStatus,
-                    utrNumber: upiUtrNumber.trim() || null,
-                    paymentId: upiUtrNumber.trim() || uniqueOrderRef,
-                    deliveryAddress: trimmedAddress,
-                    couponCode: appliedCoupon && discountAmount > 0 ? appliedCoupon.code : null,
-                    discountAmount,
-                }
-                : {
-                    method: paymentMethod,
-                    paymentStatus: paymentMethod === 'Cash on Delivery' ? 'Pending (COD)' : 'Success',
-                    paymentId: 'PAY-' + Date.now(),
-                    deliveryAddress: trimmedAddress,
-                    couponCode: appliedCoupon && discountAmount > 0 ? appliedCoupon.code : null,
-                    discountAmount,
-                };
+        const newOrder = {
+            id: `GM-${Date.now().toString().slice(-6)}`,
+            date: new Date().toLocaleDateString('en-IN', {
+                day: '2-digit',
+                month: 'short',
+                year: 'numeric',
+            }),
+            items: cart.map((item) => ({ ...item })),
+            subtotal,
+            discount: discountApplied,
+            deliveryFee,
+            total: totalAmount,
+            address: deliveryAddress.trim(),
+            paymentMethod,
+            paymentStatus:
+                paymentMethod === 'UPI' ? upiStatus : 'Cash on Delivery',
+            utrNumber: paymentMethod === 'UPI' ? utrNumber.trim() : '',
+            status: 'Confirmed',
+        };
 
-        if (onCheckout) {
-            onCheckout(cartItems, grandTotal, paymentDetails);
+        if (typeof onPlaceOrder === 'function') {
+            onPlaceOrder(newOrder);
         }
-
-        setOrderPlacedSummary({
-            items: cartItems,
-            grandTotal,
-            discountAmount,
-            couponCode: paymentDetails.couponCode,
-            deliveryAddress: trimmedAddress,
-            payment: paymentDetails,
-        });
-
-        if (onClearCart) {
-            onClearCart();
-        }
-        setAppliedCoupon(null);
-        setCouponInput('');
-        setUpiUtrNumber('');
-        setUpiPaymentStatus('Pending Verification');
     };
-
-    if (orderPlacedSummary) {
-        return (
-            <div style={{ maxWidth: '760px', margin: '12px auto', textAlign: 'left', width: '100%' }}>
-                <div
-                    style={{
-                        background: '#ffffff',
-                        borderRadius: '16px',
-                        padding: '28px',
-                        boxShadow: '0 4px 18px rgba(15,23,42,0.06)',
-                        borderTop: '4px solid #16a34a',
-                    }}
-                >
-                    <h2 style={{ margin: '0 0 8px', color: '#166534', fontSize: '22px' }}>
-                        Order Recorded
-                    </h2>
-                    <p style={{ margin: '0 0 16px', color: '#475569', fontSize: '14px' }}>
-                        Your order has been added to <strong>My Order</strong> with payment status:{' '}
-                        <strong>{orderPlacedSummary.payment?.paymentStatus}</strong>.
-                    </p>
-
-                    <div style={{ fontSize: '14px', color: '#1e293b', marginBottom: '18px', lineHeight: 1.6 }}>
-                        {orderPlacedSummary.couponCode && (
-                            <div style={{ color: '#16a34a' }}>
-                                <strong>Promo Applied ({orderPlacedSummary.couponCode}):</strong> -₹
-                                {orderPlacedSummary.discountAmount.toLocaleString()}
-                            </div>
-                        )}
-                        <div><strong>Total Amount:</strong> ₹{orderPlacedSummary.grandTotal.toLocaleString()}</div>
-                        <div><strong>Payment Method:</strong> {orderPlacedSummary.payment?.method}</div>
-                        {orderPlacedSummary.payment?.merchantUpiId && (
-                            <div><strong>Payee UPI ID:</strong> {orderPlacedSummary.payment.merchantUpiId}</div>
-                        )}
-                        {orderPlacedSummary.payment?.upiOrderRef && (
-                            <div><strong>QR Order Ref:</strong> {orderPlacedSummary.payment.upiOrderRef}</div>
-                        )}
-                        {orderPlacedSummary.payment?.utrNumber && (
-                            <div><strong>UTR Ref:</strong> {orderPlacedSummary.payment.utrNumber}</div>
-                        )}
-                        <div><strong>Delivery Address:</strong> {orderPlacedSummary.deliveryAddress}</div>
-                    </div>
-
-                    <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
-                        <button
-                            type="button"
-                            onClick={() => {
-                                setOrderPlacedSummary(null);
-                                if (onBackToShop) onBackToShop();
-                            }}
-                            style={{
-                                padding: '10px 18px',
-                                background: 'linear-gradient(135deg, #2563eb, #7c3aed)',
-                                color: '#ffffff',
-                                border: 'none',
-                                borderRadius: '10px',
-                                fontSize: '14px',
-                                fontWeight: 700,
-                                cursor: 'pointer',
-                            }}
-                        >
-                            Continue Shopping
-                        </button>
-                    </div>
-                </div>
-            </div>
-        );
-    }
-
-    if (!cartItems.length) {
-        return (
-            <div style={{ maxWidth: '760px', margin: '24px auto', textAlign: 'left', width: '100%' }}>
-                <div className="empty-state">
-                    <h2>Your cart is empty</h2>
-                    <p>Add products from the catalog to generate a UPI payment QR or place an order.</p>
-                    <button
-                        type="button"
-                        onClick={onBackToShop}
-                        style={{
-                            marginTop: '14px',
-                            padding: '11px 24px',
-                            background: 'linear-gradient(135deg, #2563eb, #7c3aed)',
-                            color: '#fff',
-                            border: 'none',
-                            borderRadius: '10px',
-                            fontSize: '15px',
-                            fontWeight: 600,
-                            cursor: 'pointer',
-                        }}
-                    >
-                        Back to Shop
-                    </button>
-                </div>
-            </div>
-        );
-    }
 
     return (
-        <div style={{ maxWidth: '1080px', margin: '12px auto', textAlign: 'left', width: '100%' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap', marginBottom: '20px' }}>
-                <div>
-                    <h1 style={{ margin: '0 0 4px', fontSize: '25px', color: '#1b2433' }}>Cart &amp; Checkout</h1>
-                    <p style={{ margin: 0, fontSize: '13.5px', color: '#5d6676' }}>URL: /cart</p>
-                </div>
-                <button
-                    type="button"
-                    className="back-shop-btn"
-                    onClick={onBackToShop}
-                >
-                    ← Back to Shop
-                </button>
-            </div>
+        <div className="dashboard-wrapper">
+            <Navbar
+                user={user}
+                onLogout={onLogout}
+                cartCount={cartCount}
+                wishlistCount={wishlistCount}
+                searchQuery={searchQuery}
+                onSearchChange={onSearchChange}
+                onNavigate={onNavigate}
+                currentPath={currentPath}
+            />
 
-            <div
-                style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
-                    gap: '22px',
-                    alignItems: 'start',
-                }}
-            >
-                {/* Cart Items List */}
-                <div
-                    style={{
-                        background: '#ffffff',
-                        borderRadius: '16px',
-                        padding: '20px',
-                        boxShadow: '0 4px 18px rgba(15,23,42,0.06)',
-                    }}
-                >
-                    <h2 style={{ margin: '0 0 16px', fontSize: '18px', color: '#1b2433' }}>
-                        Cart Items ({cartItems.reduce((s, i) => s + i.quantity, 0)})
-                    </h2>
+            <div className={`dashboard-layout ${!isSidebarCollapsed ? 'sidebar-expanded' : ''}`}>
+                <AppSidebar
+                    currentPath={currentPath}
+                    onNavigate={onNavigate}
+                    isCollapsed={isSidebarCollapsed}
+                    onToggleCollapse={() => setIsSidebarCollapsed((c) => !c)}
+                    userOrdersCount={ordersCount}
+                    wishlistCount={wishlistCount}
+                    cartCount={cartCount}
+                    categoryCounts={categoryCounts}
+                    onSearchChange={onSearchChange}
+                    onSelectAllCategories={() => onNavigate && onNavigate('/dashboard')}
+                    onCategoryClick={() => onNavigate && onNavigate('/dashboard')}
+                    onSubCategoryClick={() => onNavigate && onNavigate('/dashboard')}
+                    onTogglePromoTag={() => onNavigate && onNavigate('/dashboard')}
+                    onMaxPriceChange={() => onNavigate && onNavigate('/dashboard')}
+                />
 
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                        {cartItems.map((item) => {
-                            const maxStock = getMaxStockForItem(item);
-                            const atStockLimit = item.quantity >= maxStock;
+                <main className="main-content">
+                    <div className="content-header">
+                        <div>
+                            <h1>My Shopping Cart</h1>
+                            <div className="results-meta">
+                                {cartCount} {cartCount === 1 ? 'item' : 'items'} in your cart
+                            </div>
+                        </div>
 
-                            return (
+                        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                            {cart.length > 0 && (
+                                <button
+                                    type="button"
+                                    onClick={() => onClearCart && onClearCart()}
+                                    style={{
+                                        padding: '10px 16px',
+                                        background: '#fee2e2',
+                                        color: '#dc2626',
+                                        border: '1px solid #fca5a5',
+                                        borderRadius: '10px',
+                                        fontSize: '13.5px',
+                                        fontWeight: 700,
+                                        cursor: 'pointer',
+                                    }}
+                                >
+                                    Clear Cart
+                                </button>
+                            )}
+                            <button
+                                type="button"
+                                className="back-shop-btn"
+                                onClick={() => onNavigate && onNavigate('/dashboard')}
+                            >
+                                ← Continue Shopping
+                            </button>
+                        </div>
+                    </div>
+
+                    {cart.length === 0 ? (
+                        <div className="empty-state">
+                            <h3>Your cart is empty</h3>
+                            <p>Looks like you haven&apos;t added any products yet.</p>
+                            <button
+                                type="button"
+                                className="load-more-btn"
+                                onClick={() => onNavigate && onNavigate('/dashboard')}
+                            >
+                                Browse Products
+                            </button>
+                        </div>
+                    ) : (
+                        <div
+                            style={{
+                                display: 'grid',
+                                gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
+                                gap: '22px',
+                                alignItems: 'start',
+                            }}
+                        >
+                            {/* Left Column: Cart Items */}
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                                {cart.map((item) => {
+                                    const title = item.title || item.name || 'Product';
+                                    const qty = Number(item.quantity || 1);
+                                    const unitPrice = Number(item.price || 0);
+                                    const lineTotal = unitPrice * qty;
+                                    const fallbackImg = getPhotoForSubCategory(item.subCategory, item.id || 0);
+
+                                    return (
+                                        <div
+                                            key={item.id}
+                                            style={{
+                                                background: '#ffffff',
+                                                borderRadius: '16px',
+                                                padding: '16px',
+                                                border: '1px solid #e2e8f0',
+                                                boxShadow: '0 6px 18px rgba(15, 23, 42, 0.05)',
+                                                display: 'flex',
+                                                gap: '16px',
+                                                alignItems: 'center',
+                                                flexWrap: 'wrap',
+                                            }}
+                                        >
+                                            <img
+                                                src={item.image || fallbackImg}
+                                                alt={title}
+                                                onError={(e) => {
+                                                    if (e.currentTarget.src !== fallbackImg) {
+                                                        e.currentTarget.src = fallbackImg;
+                                                    }
+                                                }}
+                                                onClick={() => onNavigate && onNavigate(`/product/${item.id}`)}
+                                                style={{
+                                                    width: '92px',
+                                                    height: '92px',
+                                                    objectFit: 'cover',
+                                                    borderRadius: '12px',
+                                                    cursor: 'pointer',
+                                                    flexShrink: 0,
+                                                    backgroundColor: '#f1f5f9',
+                                                }}
+                                            />
+
+                                            <div style={{ flex: 1, minWidth: '170px' }}>
+                                                <div
+                                                    style={{
+                                                        fontSize: '11px',
+                                                        fontWeight: 700,
+                                                        color: '#6366f1',
+                                                        textTransform: 'uppercase',
+                                                        marginBottom: '4px',
+                                                    }}
+                                                >
+                                                    {item.category}
+                                                    {item.subCategory ? ` • ${item.subCategory}` : ''}
+                                                </div>
+                                                <h3
+                                                    onClick={() => onNavigate && onNavigate(`/product/${item.id}`)}
+                                                    style={{
+                                                        margin: '0 0 6px',
+                                                        fontSize: '15.5px',
+                                                        color: '#0f172a',
+                                                        cursor: 'pointer',
+                                                    }}
+                                                >
+                                                    {title}
+                                                </h3>
+                                                <div style={{ fontSize: '14px', fontWeight: 700, color: '#2563eb' }}>
+                                                    ₹{unitPrice.toLocaleString()} each
+                                                </div>
+                                            </div>
+
+                                            <div
+                                                style={{
+                                                    display: 'flex',
+                                                    flexDirection: 'column',
+                                                    alignItems: 'flex-end',
+                                                    gap: '10px',
+                                                }}
+                                            >
+                                                <div style={{ fontSize: '17px', fontWeight: 800, color: '#0f172a' }}>
+                                                    ₹{lineTotal.toLocaleString()}
+                                                </div>
+
+                                                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                                                    <div className="quantity-controls">
+                                                        <button
+                                                            type="button"
+                                                            className="qty-btn"
+                                                            aria-label="Decrease quantity"
+                                                            onClick={() =>
+                                                                onUpdateCartQty && onUpdateCartQty(item.id, qty - 1)
+                                                            }
+                                                        >
+                                                            −
+                                                        </button>
+                                                        <span className="qty-value">{qty}</span>
+                                                        <button
+                                                            type="button"
+                                                            className="qty-btn"
+                                                            aria-label="Increase quantity"
+                                                            onClick={() =>
+                                                                onUpdateCartQty && onUpdateCartQty(item.id, qty + 1)
+                                                            }
+                                                        >
+                                                            +
+                                                        </button>
+                                                    </div>
+
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => onRemoveFromCart && onRemoveFromCart(item.id)}
+                                                        aria-label="Remove item"
+                                                        style={{
+                                                            padding: '6px 10px',
+                                                            borderRadius: '8px',
+                                                            border: '1px solid #fecaca',
+                                                            background: '#fef2f2',
+                                                            color: '#dc2626',
+                                                            fontSize: '12px',
+                                                            fontWeight: 700,
+                                                            cursor: 'pointer',
+                                                        }}
+                                                    >
+                                                        Remove
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+
+                            {/* Right Column: Order Summary */}
+                            <div
+                                style={{
+                                    background: '#ffffff',
+                                    borderRadius: '16px',
+                                    padding: '22px',
+                                    border: '1px solid #e2e8f0',
+                                    boxShadow: '0 8px 24px rgba(15, 23, 42, 0.06)',
+                                }}
+                            >
+                                <h2 style={{ margin: '0 0 16px', fontSize: '18px', color: '#0f172a' }}>
+                                    Order Summary
+                                </h2>
+
                                 <div
-                                    key={item.id}
+                                    style={{
+                                        display: 'flex',
+                                        flexDirection: 'column',
+                                        gap: '10px',
+                                        fontSize: '14px',
+                                        color: '#334155',
+                                        borderBottom: '1px solid #e2e8f0',
+                                        paddingBottom: '14px',
+                                        marginBottom: '14px',
+                                    }}
+                                >
+                                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                                        <span>Subtotal ({cartCount} items)</span>
+                                        <strong>₹{subtotal.toLocaleString()}</strong>
+                                    </div>
+                                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                                        <span>Delivery Fee</span>
+                                        <strong>{deliveryFee === 0 ? 'FREE' : `₹${deliveryFee}`}</strong>
+                                    </div>
+                                    {discountApplied > 0 && (
+                                        <div
+                                            style={{
+                                                display: 'flex',
+                                                justifyContent: 'space-between',
+                                                color: '#16a34a',
+                                            }}
+                                        >
+                                            <span>Promo Discount</span>
+                                            <strong>−₹{discountApplied.toLocaleString()}</strong>
+                                        </div>
+                                    )}
+                                </div>
+
+                                <div
                                     style={{
                                         display: 'flex',
                                         justifyContent: 'space-between',
-                                        alignItems: 'center',
-                                        gap: '12px',
-                                        borderBottom: '1px solid #f1f5f9',
-                                        paddingBottom: '12px',
-                                        flexWrap: 'wrap',
+                                        fontSize: '18px',
+                                        fontWeight: 800,
+                                        color: '#0f172a',
+                                        marginBottom: '18px',
                                     }}
                                 >
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                                        <img
-                                            src={item.image}
-                                            alt={item.title}
-                                            style={{ width: '64px', height: '56px', objectFit: 'cover', borderRadius: '8px' }}
-                                        />
-                                        <div>
-                                            <h3 style={{ margin: '0 0 4px', fontSize: '15px', color: '#1b2433' }}>
-                                                {item.title}
-                                            </h3>
-                                            <div style={{ fontSize: '13px', color: '#475569' }}>
-                                                ₹{Number(item.price).toLocaleString()} each • Stock: {maxStock}
-                                            </div>
-                                        </div>
-                                    </div>
-
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                        <button
-                                            type="button"
-                                            onClick={() => onDecreaseQty(item.id)}
-                                            style={{
-                                                width: '28px',
-                                                height: '28px',
-                                                borderRadius: '6px',
-                                                border: '1px solid #cbd5e1',
-                                                background: '#f8fafc',
-                                                fontWeight: 700,
-                                                cursor: 'pointer',
-                                            }}
-                                        >
-                                            -
-                                        </button>
-                                        <span style={{ minWidth: '22px', textAlign: 'center', fontWeight: 700 }}>
-                                            {item.quantity}
-                                        </span>
-                                        <button
-                                            type="button"
-                                            disabled={atStockLimit}
-                                            onClick={() => onIncreaseQty(item.id)}
-                                            style={{
-                                                width: '28px',
-                                                height: '28px',
-                                                borderRadius: '6px',
-                                                border: '1px solid #cbd5e1',
-                                                background: atStockLimit ? '#e2e8f0' : '#f8fafc',
-                                                fontWeight: 700,
-                                                cursor: atStockLimit ? 'not-allowed' : 'pointer',
-                                            }}
-                                        >
-                                            +
-                                        </button>
-                                        <button
-                                            type="button"
-                                            onClick={() => onRemoveItem(item.id)}
-                                            style={{
-                                                marginLeft: '4px',
-                                                padding: '5px 10px',
-                                                borderRadius: '7px',
-                                                border: '1px solid #fca5a5',
-                                                background: '#fee2e2',
-                                                color: '#b91c1c',
-                                                fontSize: '12px',
-                                                fontWeight: 600,
-                                                cursor: 'pointer',
-                                            }}
-                                        >
-                                            Remove
-                                        </button>
-                                    </div>
+                                    <span>Total</span>
+                                    <span>₹{totalAmount.toLocaleString()}</span>
                                 </div>
-                            );
-                        })}
-                    </div>
-                </div>
 
-                {/* Delivery & Payment Form */}
-                <form
-                    onSubmit={handlePlaceOrder}
-                    style={{
-                        background: '#ffffff',
-                        borderRadius: '16px',
-                        padding: '22px',
-                        boxShadow: '0 4px 18px rgba(15,23,42,0.06)',
-                        borderTop: '4px solid #2563eb',
-                    }}
-                >
-                    <h2 style={{ margin: '0 0 14px', fontSize: '18px', color: '#1b2433' }}>
-                        Order Summary &amp; Payment
-                    </h2>
-
-                    {/* Promo / Coupon Box */}
-                    <div style={{ marginBottom: '14px', padding: '12px', borderRadius: '10px', background: '#f8fafc', border: '1px solid #e2e8f0' }}>
-                        <label
-                            htmlFor="promo-code-input"
-                            style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#334155', marginBottom: '6px' }}
-                        >
-                            Promo Code (Try: SAVE10, WELCOME200, GLOBE15)
-                        </label>
-                        <div style={{ display: 'flex', gap: '8px' }}>
-                            <input
-                                id="promo-code-input"
-                                type="text"
-                                value={couponInput}
-                                onChange={(e) => setCouponInput(e.target.value)}
-                                placeholder="Enter coupon code"
-                                style={{
-                                    flex: 1,
-                                    padding: '8px 10px',
-                                    borderRadius: '8px',
-                                    border: '1.5px solid #cbd5e1',
-                                    fontSize: '13.5px',
-                                    textTransform: 'uppercase',
-                                }}
-                            />
-                            {appliedCoupon ? (
-                                <button
-                                    type="button"
-                                    onClick={handleRemoveCoupon}
-                                    style={{
-                                        padding: '8px 12px',
-                                        borderRadius: '8px',
-                                        border: '1px solid #fca5a5',
-                                        background: '#fee2e2',
-                                        color: '#b91c1c',
-                                        fontSize: '12.5px',
-                                        fontWeight: 700,
-                                        cursor: 'pointer',
-                                    }}
+                                {/* Promo Code */}
+                                <form
+                                    onSubmit={handleApplyPromo}
+                                    style={{ display: 'flex', gap: '8px', marginBottom: '8px' }}
                                 >
-                                    Remove
-                                </button>
-                            ) : (
+                                    <input
+                                        type="text"
+                                        value={promoCode}
+                                        onChange={(e) => setPromoCode(e.target.value)}
+                                        placeholder="Promo code (e.g. GLOBE10)"
+                                        style={{
+                                            flex: 1,
+                                            padding: '9px 12px',
+                                            borderRadius: '9px',
+                                            border: '1.5px solid #cbd5e1',
+                                            fontSize: '13px',
+                                        }}
+                                    />
+                                    <button
+                                        type="submit"
+                                        style={{
+                                            padding: '9px 14px',
+                                            borderRadius: '9px',
+                                            border: 'none',
+                                            background: '#0f172a',
+                                            color: '#ffffff',
+                                            fontWeight: 700,
+                                            fontSize: '13px',
+                                            cursor: 'pointer',
+                                        }}
+                                    >
+                                        Apply
+                                    </button>
+                                </form>
+                                {promoMsg && (
+                                    <div
+                                        style={{
+                                            fontSize: '12px',
+                                            color: discountApplied > 0 ? '#16a34a' : '#dc2626',
+                                            fontWeight: 600,
+                                            marginBottom: '14px',
+                                        }}
+                                    >
+                                        {promoMsg}
+                                    </div>
+                                )}
+
+                                {/* Delivery Address */}
+                                <div style={{ marginTop: '14px', marginBottom: '14px' }}>
+                                    <label
+                                        htmlFor="cart-address"
+                                        style={{
+                                            display: 'block',
+                                            fontSize: '13px',
+                                            fontWeight: 700,
+                                            marginBottom: '6px',
+                                            color: '#0f172a',
+                                        }}
+                                    >
+                                        Delivery Address
+                                    </label>
+                                    <textarea
+                                        id="cart-address"
+                                        rows="2"
+                                        value={deliveryAddress}
+                                        onChange={(e) => setDeliveryAddress(e.target.value)}
+                                        placeholder="House/Flat No, Street, City, State, PIN"
+                                        style={{
+                                            width: '100%',
+                                            padding: '10px 12px',
+                                            borderRadius: '10px',
+                                            border: '1.5px solid #cbd5e1',
+                                            fontSize: '13.5px',
+                                            fontFamily: 'inherit',
+                                        }}
+                                    />
+                                </div>
+
+                                {/* Payment Method */}
+                                <div style={{ marginBottom: '14px' }}>
+                                    <div
+                                        style={{
+                                            fontSize: '13px',
+                                            fontWeight: 700,
+                                            marginBottom: '8px',
+                                            color: '#0f172a',
+                                        }}
+                                    >
+                                        Payment Method
+                                    </div>
+                                    <div style={{ display: 'flex', gap: '10px' }}>
+                                        <button
+                                            type="button"
+                                            onClick={() => setPaymentMethod('COD')}
+                                            style={{
+                                                flex: 1,
+                                                padding: '10px',
+                                                borderRadius: '10px',
+                                                border:
+                                                    paymentMethod === 'COD'
+                                                        ? '2px solid #2563eb'
+                                                        : '1.5px solid #cbd5e1',
+                                                background: paymentMethod === 'COD' ? '#eff6ff' : '#ffffff',
+                                                color: '#0f172a',
+                                                fontWeight: 700,
+                                                fontSize: '13px',
+                                                cursor: 'pointer',
+                                            }}
+                                        >
+                                            Cash on Delivery
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => setPaymentMethod('UPI')}
+                                            style={{
+                                                flex: 1,
+                                                padding: '10px',
+                                                borderRadius: '10px',
+                                                border:
+                                                    paymentMethod === 'UPI'
+                                                        ? '2px solid #2563eb'
+                                                        : '1.5px solid #cbd5e1',
+                                                background: paymentMethod === 'UPI' ? '#eff6ff' : '#ffffff',
+                                                color: '#0f172a',
+                                                fontWeight: 700,
+                                                fontSize: '13px',
+                                                cursor: 'pointer',
+                                            }}
+                                        >
+                                            UPI / QR Pay
+                                        </button>
+                                    </div>
+
+                                    {paymentMethod === 'UPI' && (
+                                        <UpiQrPaymentBox
+                                            amount={totalAmount}
+                                            orderRef={`GM-${cartCount}`}
+                                            paymentStatus={upiStatus}
+                                            utrNumber={utrNumber}
+                                            onStatusChange={setUpiStatus}
+                                            onUtrChange={setUtrNumber}
+                                        />
+                                    )}
+                                </div>
+
+                                {checkoutError && (
+                                    <div
+                                        role="alert"
+                                        style={{
+                                            background: '#fee2e2',
+                                            color: '#991b1b',
+                                            padding: '10px 12px',
+                                            borderRadius: '9px',
+                                            fontSize: '13px',
+                                            fontWeight: 600,
+                                            marginBottom: '12px',
+                                        }}
+                                    >
+                                        {checkoutError}
+                                    </div>
+                                )}
+
                                 <button
                                     type="button"
-                                    onClick={handleApplyCoupon}
+                                    onClick={handleCheckout}
                                     style={{
-                                        padding: '8px 14px',
-                                        borderRadius: '8px',
+                                        width: '100%',
+                                        padding: '13px 16px',
+                                        borderRadius: '12px',
                                         border: 'none',
-                                        background: '#2563eb',
+                                        background: 'linear-gradient(135deg, #2563eb, #7c3aed)',
                                         color: '#ffffff',
-                                        fontSize: '13px',
-                                        fontWeight: 700,
+                                        fontSize: '15px',
+                                        fontWeight: 800,
                                         cursor: 'pointer',
                                     }}
                                 >
-                                    Apply
+                                    Place Order • ₹{totalAmount.toLocaleString()}
                                 </button>
-                            )}
-                        </div>
-                        {couponMessage.text && (
-                            <div
-                                style={{
-                                    marginTop: '6px',
-                                    fontSize: '12px',
-                                    fontWeight: 600,
-                                    color: couponMessage.type === 'error' ? '#b91c1c' : '#166534',
-                                }}
-                            >
-                                {couponMessage.text}
                             </div>
-                        )}
-                    </div>
-
-                    <div style={{ fontSize: '14px', color: '#334155', marginBottom: '14px' }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
-                            <span>Subtotal</span>
-                            <strong>₹{subtotal.toLocaleString()}</strong>
-                        </div>
-                        {discountAmount > 0 && (
-                            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px', color: '#16a34a' }}>
-                                <span>Discount ({appliedCoupon.code})</span>
-                                <strong>-₹{discountAmount.toLocaleString()}</strong>
-                            </div>
-                        )}
-                        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
-                            <span>Delivery Fee</span>
-                            <strong>{deliveryFee === 0 ? 'FREE' : `₹${deliveryFee}`}</strong>
-                        </div>
-                        <div
-                            style={{
-                                display: 'flex',
-                                justifyContent: 'space-between',
-                                paddingTop: '8px',
-                                borderTop: '1px solid #e2e8f0',
-                                fontSize: '17px',
-                                fontWeight: 800,
-                                color: '#0f172a',
-                            }}
-                        >
-                            <span>Total Payable</span>
-                            <span>₹{grandTotal.toLocaleString()}</span>
-                        </div>
-                    </div>
-
-                    {addressError && (
-                        <div
-                            role="alert"
-                            style={{
-                                background: '#fee2e2',
-                                color: '#b91c1c',
-                                border: '1px solid #fca5a5',
-                                padding: '9px 12px',
-                                borderRadius: '8px',
-                                fontSize: '13px',
-                                fontWeight: 600,
-                                marginBottom: '12px',
-                            }}
-                        >
-                            {addressError}
                         </div>
                     )}
-
-                    <div style={{ marginBottom: '14px' }}>
-                        <label
-                            htmlFor="cart-delivery-address"
-                            style={{ display: 'block', fontSize: '12.5px', fontWeight: 700, color: '#334155', marginBottom: '6px' }}
-                        >
-                            Delivery Address
-                        </label>
-                        <textarea
-                            id="cart-delivery-address"
-                            rows={2}
-                            value={deliveryAddress}
-                            onChange={(e) => setDeliveryAddress(e.target.value)}
-                            placeholder="Enter complete delivery address..."
-                            style={{
-                                width: '100%',
-                                boxSizing: 'border-box',
-                                padding: '9px 12px',
-                                borderRadius: '9px',
-                                border: '1.5px solid #cbd5e1',
-                                fontSize: '13.5px',
-                                fontFamily: 'inherit',
-                                resize: 'vertical',
-                            }}
-                        />
-                    </div>
-
-                    <div style={{ marginBottom: '12px' }}>
-                        <label
-                            htmlFor="payment-method-select"
-                            style={{ display: 'block', fontSize: '12.5px', fontWeight: 700, color: '#334155', marginBottom: '6px' }}
-                        >
-                            Payment Method
-                        </label>
-                        <select
-                            id="payment-method-select"
-                            value={paymentMethod}
-                            onChange={(e) => setPaymentMethod(e.target.value)}
-                            style={{
-                                width: '100%',
-                                padding: '9px 12px',
-                                borderRadius: '9px',
-                                border: '1.5px solid #cbd5e1',
-                                fontSize: '14px',
-                                fontWeight: 600,
-                                background: '#ffffff',
-                                color: '#0f172a',
-                            }}
-                        >
-                            <option value="UPI">UPI (Scan QR Code)</option>
-                            <option value="Cash on Delivery">Cash on Delivery</option>
-                        </select>
-                    </div>
-
-                    {paymentMethod === 'UPI' && (
-                        <UpiQrPaymentBox
-                            amount={grandTotal}
-                            orderRef={uniqueOrderRef}
-                            paymentStatus={upiPaymentStatus}
-                            utrNumber={upiUtrNumber}
-                            onStatusChange={setUpiPaymentStatus}
-                            onUtrChange={setUpiUtrNumber}
-                        />
-                    )}
-
-                    <button
-                        type="submit"
-                        style={{
-                            width: '100%',
-                            marginTop: '16px',
-                            padding: '12px 18px',
-                            background: 'linear-gradient(135deg, #2563eb, #7c3aed)',
-                            color: '#ffffff',
-                            border: 'none',
-                            borderRadius: '10px',
-                            fontSize: '15px',
-                            fontWeight: 700,
-                            cursor: 'pointer',
-                        }}
-                    >
-                        {paymentMethod === 'UPI'
-                            ? `Record Order & Payment (₹${grandTotal.toLocaleString()})`
-                            : `Place Order (₹${grandTotal.toLocaleString()})`}
-                    </button>
-                </form>
+                </main>
             </div>
         </div>
     );

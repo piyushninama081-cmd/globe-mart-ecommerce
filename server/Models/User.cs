@@ -31,7 +31,19 @@ public class User
     [JsonPropertyName("role")]
     public string Role { get; set; } = "user";
 
+    [Column("phone")]
+    [JsonPropertyName("phone")]
+    public string Phone { get; set; } = string.Empty;
+
+    [Column("address")]
+    [JsonPropertyName("address")]
+    public string Address { get; set; } = string.Empty;
+
+    [Column("avatar")]
+    [JsonPropertyName("avatar")]
+    public string Avatar { get; set; } = string.Empty;
+
     [Column("created_at")]
     [JsonPropertyName("created_at")]
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
-}
+}   
