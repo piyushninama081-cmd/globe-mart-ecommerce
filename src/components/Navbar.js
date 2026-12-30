@@ -1,5 +1,8 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import './Navbar.css';
+
+const INACTIVITY_SECONDS = 60;
+const INACTIVITY_MS = INACTIVITY_SECONDS * 1000;
 
 export default function Navbar({
   user,
@@ -8,175 +11,245 @@ export default function Navbar({
   wishlistCount = 0,
   searchQuery = '',
   onSearchChange,
-  setSearchQuery,
-  onSearch,
   onNavigate,
   currentPath = '/dashboard',
-  hideSearch = false,
 }) {
-  const [dropdownOpen, setDropdownOpen] = useState(false);
-  const dropdownRef = useRef(null);
+  const [secondsLeft, setSecondsLeft] = useState(INACTIVITY_SECONDS);
+  // Single source of truth for BOTH the visible clock and the auto-logout trigger
+  const deadlineRef = useRef(Date.now() + INACTIVITY_MS);
+  const lastResetRef = useRef(0);
+  const hasLoggedOutRef = useRef(false);
 
   useEffect(() => {
-    const handleClickOutside = (e) => {
-      if (dropdownRef.current && !dropdownRef.current.contains(e.target)) {
-        setDropdownOpen(false);
-      }
+    hasLoggedOutRef.current = false;
+    deadlineRef.current = Date.now() + INACTIVITY_MS;
+    setSecondsLeft(INACTIVITY_SECONDS);
+
+    const resetBothTimers = () => {
+      if (hasLoggedOutRef.current) return;
+      const now = Date.now();
+      // Throttle rapid mousemove/scroll events slightly for smooth performance
+      if (now - lastResetRef.current < 250) return;
+
+      lastResetRef.current = now;
+      deadlineRef.current = now + INACTIVITY_MS;
+      setSecondsLeft(INACTIVITY_SECONDS);
     };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
 
-  const handleSearchInput = (value) => {
-    if (typeof onSearchChange === 'function') {
-      onSearchChange(value);
-    } else if (typeof setSearchQuery === 'function') {
-      setSearchQuery(value);
-    } else if (typeof onSearch === 'function') {
-      onSearch(value);
-    }
-  };
+    const activityEvents = [
+      'mousemove',
+      'mousedown',
+      'mouseup',
+      'drag',
+      'dragstart',
+      'scroll',
+      'wheel',
+      'keydown',
+      'keyup',
+      'touchstart',
+      'touchmove',
+      'click',
+      'pointermove',
+    ];
 
-  const navigateSafe = (path) => {
-    if (typeof onNavigate === 'function') {
-      onNavigate(path);
-    }
-  };
+    activityEvents.forEach((evt) => {
+      window.addEventListener(evt, resetBothTimers, { passive: true, capture: true });
+    });
 
-  const logoutSafe = () => {
-    if (typeof onLogout === 'function') {
-      onLogout();
-    }
-  };
+    const intervalId = setInterval(() => {
+      const remainingMs = deadlineRef.current - Date.now();
+      const remainingSec = Math.max(0, Math.ceil(remainingMs / 1000));
 
-  const userInitial = user?.name ? user.name.charAt(0).toUpperCase() : 'U';
+      setSecondsLeft(remainingSec);
+
+      if (remainingMs <= 0 && !hasLoggedOutRef.current) {
+        hasLoggedOutRef.current = true;
+        clearInterval(intervalId);
+        if (onLogout) onLogout();
+      }
+    }, 1000);
+
+    return () => {
+      clearInterval(intervalId);
+      activityEvents.forEach((evt) => {
+        window.removeEventListener(evt, resetBothTimers, { capture: true });
+      });
+    };
+  }, [onLogout]);
+
+  const isWarning = secondsLeft <= 15;
 
   return (
-    <header className="top-navbar">
+    <header
+      className="navbar"
+      style={{
+        position: 'sticky',
+        top: 0,
+        zIndex: 1000,
+        width: '100%',
+        background: '#ffffff',
+        borderBottom: '1px solid #e2e8f0',
+        padding: '12px 24px',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: '16px',
+        boxSizing: 'border-box',
+        flexWrap: 'wrap',
+      }}
+    >
+      {/* Brand Logo */}
       <button
         type="button"
-        className="brand-logo"
-        onClick={() => {
-          handleSearchInput('');
-          navigateSafe(user?.role === 'admin' ? '/admin' : '/dashboard');
+        onClick={() => onNavigate && onNavigate('/dashboard')}
+        style={{
+          background: 'transparent',
+          border: 'none',
+          cursor: 'pointer',
+          display: 'flex',
+          alignItems: 'center',
+          gap: '8px',
+          padding: 0,
         }}
-        title="Go to Home"
       >
-        <span className="brand-icon" aria-hidden="true">🛍️</span>
-        <span>Globe Mart</span>
+        <span
+          style={{
+            fontSize: '20px',
+            fontWeight: 800,
+            background: 'linear-gradient(135deg, #2563eb, #7c3aed)',
+            WebkitBackgroundClip: 'text',
+            WebkitTextFillColor: 'transparent',
+          }}
+        >
+          Globe Mart
+        </span>
       </button>
 
-      {!hideSearch && (
-        <div className="nav-search">
-          <input
-            type="text"
-            placeholder="Search products, categories, or deals..."
-            value={searchQuery || ''}
-            onChange={(e) => {
-              const nextValue = e.target.value;
-              handleSearchInput(nextValue);
-              if (currentPath !== '/dashboard') {
-                navigateSafe('/dashboard');
-              }
-            }}
-          />
-          {searchQuery && (
-            <button
-              type="button"
-              className="clear-search"
-              onClick={() => handleSearchInput('')}
-              aria-label="Clear search"
-            >
-              ×
-            </button>
-          )}
+      {/* Search Bar */}
+      <div style={{ flex: 1, minWidth: '200px', maxWidth: '460px' }}>
+        <input
+          type="text"
+          value={searchQuery}
+          onChange={(e) => onSearchChange && onSearchChange(e.target.value)}
+          placeholder="Search products, categories..."
+          aria-label="Search products"
+          style={{
+            width: '100%',
+            padding: '9px 14px',
+            borderRadius: '10px',
+            border: '1.5px solid #cbd5e1',
+            fontSize: '13.5px',
+            outline: 'none',
+            boxSizing: 'border-box',
+          }}
+        />
+      </div>
+
+      {/* Right Actions + Synced Auto-Logout Timer */}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: '12px',
+          flexWrap: 'wrap',
+        }}
+      >
+        <div
+          title="Both this countdown and the auto-logout reset to 60s on any activity"
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '6px',
+            padding: '7px 12px',
+            borderRadius: '999px',
+            fontSize: '12.5px',
+            fontWeight: 700,
+            background: isWarning ? '#fee2e2' : '#eff6ff',
+            color: isWarning ? '#b91c1c' : '#1d4ed8',
+            border: isWarning ? '1px solid #fca5a5' : '1px solid #bfdbfe',
+            fontVariantNumeric: 'tabular-nums',
+            transition: 'all 0.2s ease',
+          }}
+        >
+          <span role="img" aria-label="timer">
+            ⏱
+          </span>
+          <span>Auto logout: {secondsLeft}s</span>
         </div>
-      )}
 
-      <div className="nav-actions">
-        {user?.role !== 'admin' && (
-          <>
-            <button
-              type="button"
-              className={`nav-pill-btn ${currentPath === '/wishlist' ? 'active' : ''}`}
-              onClick={() => navigateSafe('/wishlist')}
-            >
-              <span>❤️ Wishlist</span>
-              {wishlistCount > 0 && <span className="nav-badge">{wishlistCount}</span>}
-            </button>
+        <button
+          type="button"
+          onClick={() => onNavigate && onNavigate('/wishlist')}
+          style={{
+            padding: '8px 12px',
+            borderRadius: '10px',
+            border: '1px solid #e2e8f0',
+            background: currentPath === '/wishlist' ? '#fdf2f8' : '#f8fafc',
+            color: '#0f172a',
+            fontSize: '13px',
+            fontWeight: 700,
+            cursor: 'pointer',
+          }}
+        >
+          ❤️ {wishlistCount}
+        </button>
 
-            <button
-              type="button"
-              className={`nav-pill-btn ${currentPath === '/cart' ? 'active' : ''}`}
-              onClick={() => navigateSafe('/cart')}
-            >
-              <span>🛒 Cart</span>
-              {cartCount > 0 && <span className="nav-badge">{cartCount}</span>}
-            </button>
-          </>
+        <button
+          type="button"
+          onClick={() => onNavigate && onNavigate('/cart')}
+          style={{
+            padding: '8px 12px',
+            borderRadius: '10px',
+            border: '1px solid #e2e8f0',
+            background: currentPath === '/cart' ? '#eff6ff' : '#f8fafc',
+            color: '#0f172a',
+            fontSize: '13px',
+            fontWeight: 700,
+            cursor: 'pointer',
+          }}
+        >
+          🛒 {cartCount}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigate && onNavigate('/orders')}
+          style={{
+            padding: '8px 12px',
+            borderRadius: '10px',
+            border: '1px solid #e2e8f0',
+            background: currentPath === '/orders' ? '#eff6ff' : '#f8fafc',
+            color: '#0f172a',
+            fontSize: '13px',
+            fontWeight: 700,
+            cursor: 'pointer',
+          }}
+        >
+          📦 Orders
+        </button>
+
+        {user?.name && (
+          <span style={{ fontSize: '13px', fontWeight: 600, color: '#334155' }}>
+            Hi, {user.name}
+          </span>
         )}
 
-        <div className="profile-menu-wrap" ref={dropdownRef}>
-          <button
-            type="button"
-            className="profile-trigger"
-            onClick={() => setDropdownOpen((o) => !o)}
-          >
-            {user?.avatar ? (
-              <img src={user.avatar} alt={user.name} className="profile-avatar-img" />
-            ) : (
-              <span className="profile-avatar-fallback">{userInitial}</span>
-            )}
-            <span className="profile-name">{user?.name || 'User'}</span>
-            <span className="profile-caret">▾</span>
-          </button>
-
-          {dropdownOpen && (
-            <div className="profile-dropdown">
-              {user?.role !== 'admin' && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setDropdownOpen(false);
-                      navigateSafe('/profile');
-                    }}
-                  >
-                    👤 My Profile
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setDropdownOpen(false);
-                      navigateSafe('/orders');
-                    }}
-                  >
-                    📦 My Orders
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setDropdownOpen(false);
-                      navigateSafe('/wishlist');
-                    }}
-                  >
-                    ❤️ My Wishlist ({wishlistCount})
-                  </button>
-                </>
-              )}
-              <button
-                type="button"
-                className="logout-item"
-                onClick={() => {
-                  setDropdownOpen(false);
-                  logoutSafe();
-                }}
-              >
-                🚪 Sign Out
-              </button>
-            </div>
-          )}
-        </div>
+        <button
+          type="button"
+          onClick={onLogout}
+          style={{
+            padding: '8px 14px',
+            borderRadius: '10px',
+            border: 'none',
+            background: '#0f172a',
+            color: '#ffffff',
+            fontSize: '13px',
+            fontWeight: 700,
+            cursor: 'pointer',
+          }}
+        >
+          Logout
+        </button>
       </div>
     </header>
   );
